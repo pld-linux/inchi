@@ -2,27 +2,22 @@
 # Conditional build:
 %bcond_without	tests		# build without tests
 
-%define inchi_so_ver 1.05.00
-%define url_ver 105
+%define inchi_so_ver 1.07
 Summary:	The IUPAC International Chemical Identifier library
 Summary(pl.UTF-8):	Biblioteka międzynarodowych identyfikatorów chemicznych IUPAC
 Name:		inchi
-Version:	1.05
-Release:	2
-License:	LGPL v2+
+Version:	1.07.5
+Release:	1
+License:	MIT
 Group:		Libraries
-#Source0Download: http://www.inchi-trust.org/downloads/
-Source0:	http://www.inchi-trust.org/download/%{url_ver}/INCHI-1-SRC.zip
-# Source0-md5:	ccc497c7e6ced1521a6953d859e49af4
-Source1:	http://www.inchi-trust.org/download/%{url_ver}/INCHI-1-DOC.zip
-# Source1-md5:	7e40a7f8c0048dc2c63fd5a590a256df
-Source2:	http://www.inchi-trust.org/download/%{url_ver}/INCHI-1-TEST.zip
-# Source2-md5:	96800539d586f115b47baf245a8abdf3
+Source0:	https://github.com/IUPAC-InChI/InChI/archive/v%{version}/InChI-%{version}.tar.gz
+# Source0-md5:	29fbb28ab61a21346d2349b63ab6de05
 Patch0:		%{name}-rpm.patch
-URL:		http://www.inchi-trust.org/
-BuildRequires:	dos2unix
-BuildRequires:	sed >= 4.0
-BuildRequires:	unzip
+URL:		https://www.inchi-trust.org/
+BuildRequires:	cmake >= 3.21
+%if %{with tests}
+BuildRequires:	python3-pytest
+%endif
 Requires:	%{name}-libs = %{version}-%{release}
 BuildRoot:	%{tmpdir}/%{name}-%{version}-root-%(id -u -n)
 
@@ -97,52 +92,38 @@ Ten pakiet zawiera dokumentację użytkownika do oprogramowania InChI
 oraz dokumentację API biblioteki InChI dla programistów.
 
 %prep
-%setup -q -n INCHI-1-SRC -a 1 -a 2
+%setup -q -n InChI-%{version}
 %patch -P0 -p1
 
-for file in LICENCE readme.txt ; do
-	dos2unix -k $file
-done
-
-cd INCHI-1-TEST/test
-unzip -d reference -qq -a InChI_TestSet-result.zip
-for file in reference/its-*.txt ; do
-	dos2unix $file
-done
-%{__sed} -i -e 's,./inchi-1,../../INCHI_EXE/bin/Linux/inchi-1,g' TestSet2InChI.sh
-
 %build
-for project in libinchi demos/inchi_main demos/mol2inchi ; do
-%{__make} -C INCHI_API/${project}/gcc \
-	ISLINUX=1 \
-	CC="%{__cc}" \
-	OPTFLAGS="%{rpmcflags}"
-done
+%cmake -S INCHI-1-SRC/INCHI_API/demos/mol2inchi/src -B build-lib
 
-%{__make} -C INCHI_EXE/inchi-1/gcc \
-	C_COMPILER="%{__cc}" \
-	LINKER="%{__cc}" \
-	OPTFLAGS="%{rpmcflags}"
+%{__make} -C build-lib
+
+%cmake -S INCHI-1-SRC/INCHI_EXE/inchi-1/src -B build-exe
+
+%{__make} -C build-exe
 
 %if %{with tests}
-export LD_LIBRARY_PATH=$(pwd)/INCHI_API/bin/Linux
-cd INCHI-1-TEST/test
-sh ./TestSet2InChI.sh
-for t in its-*.txt; do
-	cmp $t reference/$t
-done
+# test_io needs rdkit, which PLD does not ship
+cd INCHI-1-TEST
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+PYTHONPATH=$(pwd)/src:$(pwd)/tests/test_executable \
+%{__python3} -m pytest tests/test_executable \
+	--ignore=tests/test_executable/test_io.py \
+	--exe-path=$(pwd)/../build-exe/bin/inchi-1
 %endif
 
 %install
 rm -rf $RPM_BUILD_ROOT
 install -d $RPM_BUILD_ROOT{%{_bindir},%{_libdir},%{_includedir}/inchi}
 
-install -p INCHI_EXE/bin/Linux/inchi-1 $RPM_BUILD_ROOT%{_bindir}
-install -p INCHI_API/bin/Linux/mol2inchi $RPM_BUILD_ROOT%{_bindir}
-install -p INCHI_API/bin/Linux/libinchi.so.%{inchi_so_ver} $RPM_BUILD_ROOT%{_libdir}
-ln -s libinchi.so.%{inchi_so_ver} $RPM_BUILD_ROOT%{_libdir}/libinchi.so.1
-ln -s libinchi.so.1 $RPM_BUILD_ROOT%{_libdir}/libinchi.so
-cp -p INCHI_BASE/src/{inchi_api,ixa}.h $RPM_BUILD_ROOT%{_includedir}/inchi
+install -p build-exe/bin/inchi-1 $RPM_BUILD_ROOT%{_bindir}
+install -p build-lib/bin/mol2inchi $RPM_BUILD_ROOT%{_bindir}
+install -p build-lib/bin/libinchi.so.%{version} $RPM_BUILD_ROOT%{_libdir}
+ln -s libinchi.so.%{version} $RPM_BUILD_ROOT%{_libdir}/libinchi.so.%{inchi_so_ver}
+ln -s libinchi.so.%{inchi_so_ver} $RPM_BUILD_ROOT%{_libdir}/libinchi.so
+cp -p INCHI-1-SRC/INCHI_BASE/src/{inchi_api,ixa}.h $RPM_BUILD_ROOT%{_includedir}/inchi
 
 %clean
 rm -rf $RPM_BUILD_ROOT
@@ -157,13 +138,13 @@ rm -rf $RPM_BUILD_ROOT
 
 %files libs
 %defattr(644,root,root,755)
-%doc LICENCE readme.txt
-%attr(755,root,root) %{_libdir}/libinchi.so.*.*.*
-%attr(755,root,root) %ghost %{_libdir}/libinchi.so.1
+%doc LICENSE INCHI-1-SRC/readme.txt
+%{_libdir}/libinchi.so.%{version}
+%ghost %{_libdir}/libinchi.so.%{inchi_so_ver}
 
 %files devel
 %defattr(644,root,root,755)
-%attr(755,root,root) %{_libdir}/libinchi.so
+%{_libdir}/libinchi.so
 %{_includedir}/inchi
 
 %files doc
