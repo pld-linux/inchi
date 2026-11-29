@@ -1,6 +1,6 @@
 #
 # Conditional build:
-%bcond_without	tests		# build without tests
+%bcond_without	tests		# executable tests
 
 %define inchi_so_ver 1.07
 Summary:	The IUPAC International Chemical Identifier library
@@ -18,7 +18,8 @@ BuildRequires:	cmake >= 3.21
 %if %{with tests}
 BuildRequires:	python3-pytest
 %endif
-Requires:	%{name}-libs = %{version}-%{release}
+BuildRequires:	rpmbuild(macros) >= 1.605
+Requires:	%{name}-libs%{?_isa} = %{version}-%{release}
 BuildRoot:	%{tmpdir}/%{name}-%{version}-root-%(id -u -n)
 
 %description
@@ -66,7 +67,7 @@ Szczegóły projektu i historię postępów można znaleźć na stronie WWW.
 Summary:	Development headers for the InChI library
 Summary(pl.UTF-8):	Pliki nagłówkowe biblioteki InChI
 Group:		Development/Libraries
-Requires:	%{name}-libs = %{version}-%{release}
+Requires:	%{name}-libs%{?_isa} = %{version}-%{release}
 
 %description devel
 This package includes the header files necessary for developing
